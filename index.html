@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Мопс, Сапсан и Спасатель</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #87CEEB;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .ui {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background: rgba(20, 24, 32, 0.75);
+    backdrop-filter: blur(6px);
+    padding: 8px 12px;
+    border-radius: 14px;
+    color: #fff;
+    font-size: 13px;
+  }
+  input[type=range] {
+    width: 90px;
+    accent-color: #e21a1a;
+  }
+  button {
+    background: #e21a1a;
+    color: #fff;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button.rescue { background: #1d4ed8; }
+  button:disabled { opacity: 0.6; }
+</style>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+
+<div class="ui">
+  <label style="display:flex;align-items:center;gap:6px;">
+    <span><b id="speedVal">220</b> км/ч</span>
+    <input type="range" id="speedRange" min="80" max="300" value="220">
+  </label>
+  <button id="actionBtn">Отцепиться!</button>
+</div>
+
+<script>
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+const speedRange = document.getElementById('speedRange');
+const speedVal = document.getElementById('speedVal');
+const actionBtn = document.getElementById('actionBtn');
+
+const W = 600, H = 300;
+canvas.width = W;
+canvas.height = H;
+
+let speed = 220;
+let state = 'attached';
+
+let pug = { x: 215, y: 175, vx: 0, vy: 0, angle: 0 };
+let hero = { x: -80, y: 40, phase: 0 };
+let poles =;
+let winds = [
+  { x: 550, y: 50, len: 100 },
+  { x: 300, y: 100, len: 140 },
+  { x: 480, y: 150, len: 90 }
+];
+
+speedRange.oninput = () => {
+  speed = Number(speedRange.value);
+  speedVal.textContent = speed;
+};
+
+actionBtn.onclick = () => {
+  if (state === 'attached') {
+    state = 'falling';
+    pug.vx = -speed * 0.032;
+    pug.vy = -3;
+    actionBtn.textContent = 'Спасти мопса!';
+    actionBtn.classList.add('rescue');
+  } else if (state === 'falling') {
+    state = 'rescuing';
+    hero.x = -70;
+    hero.y = 30;
+    hero.phase = 0;
+    actionBtn.textContent = 'Спасаем...';
+    actionBtn.disabled = true;
+  }
+};
+
+function drawTrain(shakeY) {
+  ctx.save();
+  ctx.translate(230, 95 + shakeY);
+
+  ctx.fillStyle = '#f4f6f8';
+  ctx.beginPath();
+  ctx.moveTo(0, 110);
+  ctx.quadraticCurveTo(10, 15, 130, 15);
+  ctx.lineTo(420, 15);
+  ctx.lineTo(420, 110);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#e21a1a';
+  ctx.fillRect(4, 84, 416, 13);
+  ctx.fillStyle = '#5a626a';
+  ctx.fillRect(10, 76, 410, 8);
+
+  ctx.fillStyle = '#1d2939';
+  ctx.beginPath();
+  ctx.moveTo(40, 48);
+  ctx.lineTo(105, 26);
+  ctx.lineTo(115, 55);
+  ctx.lineTo(30, 55);
+  ctx.closePath();
+  ctx.fill();
+
+  for (let i = 140; i < 380; i += 60) {
+    ctx.fillRect(i, 36, 40, 22);
+  }
+
+  ctx.fillStyle = '#222';
+  ctx.fillRect(60, 110, 80, 10);
+  ctx.fillRect(280, 110, 80, 10);
+
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(10, 68);
+  ctx.lineTo(10, 92);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawPug(t) {
+  ctx.save();
+  let flap = state === 'attached' ? Math.sin(t * (speed * 0.00045)) * 0.12 : 0;
+  ctx.translate(pug.x, pug.y);
+  ctx.rotate(pug.angle + flap);
+
+  ctx.fillStyle = '#d8b48a';
+  ctx.beginPath();
+  ctx.ellipse(-22, 0, 22, 13, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#8c6239';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(-43, -7, 5, 0, Math.PI * 1.5);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#d8b48a';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(-4, -2);
+  ctx.lineTo(24, -4);
+  ctx.stroke();
+
+  ctx.fillStyle = '#d8b48a';
+  ctx.beginPath();
+  ctx.arc(-4, -16, 15, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#3b2f2f';
+  ctx.beginPath();
+  ctx.arc(4, -13, 7, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.ellipse(-16, -20, 9, 4, Math.sin(t * 0.05) * 0.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(-2, -23, 11, 7);
+
+  ctx.restore();
+}
+
+function drawHero(t) {
+  if (state !== 'rescuing') return;
+  ctx.save();
+  ctx.translate(hero.x, hero.y);
+
+  ctx.fillStyle = '#e21a1a';
+  ctx.beginPath();
+  ctx.moveTo(-10, -8);
+  ctx.lineTo(-55, -18 + Math.sin(t * 0.03) * 6);
+  ctx.lineTo(-48, 8 + Math.cos(t * 0.03) * 6);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#1d4ed8';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 26, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#e21a1a';
+  ctx.fillRect(-32, -5, 10, 10);
+
+  ctx.strokeStyle = '#1d4ed8';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(15, -3);
+  ctx.lineTo(38, -5);
+  ctx.stroke();
+
+  ctx.fillStyle = '#fed7aa';
+  ctx.beginPath();
+  ctx.arc(24, -10, 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#451a03';
+  ctx.beginPath();
+  ctx.arc(23, -13, 10, Math.PI, Math.PI * 2.1);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function loop(t) {
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.fillStyle = '#87CEEB';
+  ctx.fillRect(0, 0, W, 210);
+  ctx.fillStyle = '#6ab04c';
+  ctx.fillRect(0, 210, W, 90);
+
+  let step = speed * 0.07;
+
+  ctx.fillStyle = '#636e72';
+  poles = poles.map(px => {
+    px -= step * 0.7;
+    if (px < -20) px = W + 60;
+    ctx.fillRect(px, 45, 7, 165);
+    return px;
+  });
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = 2;
+  winds.forEach(w => {
+    w.x -= step * 1.4;
+    if (w.x + w.len < 0) w.x = W + 40;
+    ctx.beginPath();
+    ctx.moveTo(w.x, w.y);
+    ctx.lineTo(w.x + w.len, w.y);
+    ctx.stroke();
+  });
+
+  ctx.fillStyle = '#444';
+  ctx.fillRect(0, 212, W, 7);
+
+  if (state === 'falling') {
+    pug.x += pug.vx;
+    pug.y += pug.vy;
+    pug.vy += 0.22;
+    pug.angle -= 0.07;
+    if (pug.y > 202) {
+      pug.y = 202;
+      pug.vy = -pug.vy * 0.35;
+      pug.vx *= 0.85;
+    }
+    if (pug.x < 45) pug.x = 45;
+  } else if (state === 'rescuing') {
+    if (hero.phase === 0) {
+      hero.x += (pug.x - 15 - hero.x) * 0.1;
+      hero.y += (pug.y - 25 - hero.y) * 0.1;
+      if (Math.hypot(pug.x - 15 - hero.x, pug.y - 25 - hero.y) < 12) {
+        hero.phase = 1;
+      }
+    } else if (hero.phase === 1) {
+      let targetX = 215, targetY = 175;
+      hero.x += (targetX - 15 - hero.x) * 0.09;
+      hero.y += (targetY - 25 - hero.y) * 0.09;
+      pug.x = hero.x + 15;
+      pug.y = hero.y + 25;
+      pug.angle += (0 - pug.angle) * 0.15;
+
+      if (Math.hypot(targetX - pug.x, targetY - pug.y) < 6) {
+        state = 'attached';
+        pug = { x: 215, y: 175, vx: 0, vy: 0, angle: 0 };
+        actionBtn.textContent = 'Отцепиться!';
+        actionBtn.classList.remove('rescue');
+        actionBtn.disabled = false;
+      }
+    }
+  }
+
+  let shake = Math.sin(t * 0.08) * (speed / 160);
+  drawTrain(shake);
+  drawPug(t);
+  drawHero(t);
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
