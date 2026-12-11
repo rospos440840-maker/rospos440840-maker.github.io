@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Сапсан и Мопс — Реалистичная физика и графика</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0f172a;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #bikeBtn {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    background: linear-gradient(135deg, #d97706, #b45309);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.4);
+    padding: 8px 15px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    cursor: pointer;
+    z-index: 10;
+    transition: all 0.2s;
+  }
+  #bikeBtn.active {
+    background: linear-gradient(135deg, #059669, #047857);
+  }
+  .ui {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: rgba(15, 23, 42, 0.86);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255,255,255,0.14);
+    padding: 10px 14px;
+    border-radius: 16px;
+    color: #f1f5f9;
+    font-size: 12px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+  }
+  .row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .pos-btn {
+    flex: 1;
+    background: rgba(255,255,255,0.07);
+    color: #cbd5e1;
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 7px 4px;
+    border-radius: 9px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .pos-btn.active {
+    background: linear-gradient(135deg, #dc2626, #b91c1c);
+    border-color: #f87171;
+    color: #fff;
+    box-shadow: 0 2px 10px rgba(220, 38, 38, 0.4);
+  }
+  input[type=range] {
+    width: 100px;
+    accent-color: #dc2626;
+    cursor: pointer;
+  }
+  .btn-small {
+    background: rgba(255,255,255,0.12);
+    color: #f8fafc;
+    border: 1px solid rgba(255,255,255,0.14);
+    padding: 7px 11px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #actionBtn {
+    background: linear-gradient(135deg, #dc2626, #991b1b);
+    color: #fff;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: 0 4px 14px rgba(185, 28, 28, 0.4);
+  }
+  #actionBtn.rescue {
+    background: linear-gradient(135deg, #1d4ed8, #1e40af);
+    box-shadow: 0 4px 14px rgba(29, 78, 216, 0.45);
+  }
+  #actionBtn:disabled { opacity: 0.55; }
+</style>
+</head>
+<body>
+
+<button id="bikeBtn">🚲 Стант: ВЫКЛ</button>
+<canvas id="scene"></canvas>
+
+<div class="ui">
+  <div class="row">
+    <button class="pos-btn active" data-pos="nose">Нос (стекло)</button>
+    <button class="pos-btn" data-pos="roof">Крыша (пантограф)</button>
+    <button class="pos-btn" data-pos="gap">Между вагонами</button>
+    <button class="pos-btn" data-pos="tail">Хвост</button>
+  </div>
+  <div class="row">
+    <label style="display:flex;align-items:center;gap:6px;">
+      <span><b id="speedVal">220</b> км/ч</span>
+      <input type="range" id="speedRange" min="80" max="291" value="220">
+    </label>
+    <button id="timeBtn" class="btn-small">День / Ночь</button>
+    <button id="actionBtn">Отцепиться</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+const speedRange = document.getElementById('speedRange');
+const speedVal = document.getElementById('speedVal');
+const actionBtn = document.getElementById('actionBtn');
+const timeBtn = document.getElementById('timeBtn');
+const bikeBtn = document.getElementById('bikeBtn');
+const posBtns = document.querySelectorAll('.pos-btn');
+
+const W = 960, H = 480;
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+canvas.width = W * dpr;
+canvas.height = H * dpr;
+ctx.scale(dpr, dpr);
+
+let speed = 220;
+let isNight = false;
+let stuntMode = false;
+let stuntAngle = 0;
+let stuntVel = 0;
+let pos = 'nose';
+// 'attached', 'flyToPanto', 'shock', 'arcBack', 'fallingBack', 'hiddenBehind', 'offscreenRight', 'rescuing'
+let state = 'attached';
+let bandaged = false;
+let shockTimer = 0;
+let flashAlpha = 0;
+let camShake = 0;
+
+let pug = {
+  x: 192, y: 218,
+  vx: 0, vy: 0,
+  angle: 0, angVel: 0,
+  scale: 1
+};
+
+let hero = { x: W + 120, y: 40, phase: 0 };
+
+const anchors = {
+  nose: { x: 192, y: 218 },
+  roof: { x: 372, y: 162 },
+  gap:  { x: 572, y: 252 },
+  tail: { x: 852, y: 264 }
+};
+const pantoAnchor = { x: 414, y: 108 };
+
+let clouds = [
+  { x: 120, y: 58, s: 1.2 },
+  { x: 460, y: 42, s: 0.9 },
+  { x: 790, y: 72, s: 1.3 }
+];
+let farForest = [];
+for (let fx = 0; fx < W + 120; fx += 45) {
+  farForest.push({ x: fx, h: 35 + Math.sin(fx * 0.05) * 14 });
+}
+let birches = [
+  { x: 95, s: 1.05 },
+  { x: 310, s: 0.85 },
+  { x: 560, s: 1.15 },
+  { x: 820, s: 0.95 }
+];
+let poles = [120, 460, 800];
+let sleepers = [];
+for (let sx = 0; sx < W + 40; sx += 22) sleepers.push(sx);
+
+let winds = [
+  { x: 80, y: 80, len: 160, alpha: 0.35 },
+  { x: 440, y: 135, len: 210, alpha: 0.45 },
+  { x: 260, y: 225, len: 140, alpha: 0.3 },
+  { x: 720, y: 105, len: 180, alpha: 0.4 }
+];
+let sparks = [];
+let smoke = [];
+
+const pivotX = 735, pivotY = 312;
+
+function getStuntPoint(px, py) {
+  if (Math.abs(stuntAngle) < 0.0001) return { x: px, y: py };
+  let dx = px - pivotX;
+  let dy = py - pivotY;
+  let cos = Math.cos(stuntAngle);
+  let sin = Math.sin(stuntAngle);
+  return {
+    x: pivotX + dx * cos - dy * sin,
+    y: pivotY + dx * sin + dy * cos
+  };
+}
+
+speedRange.oninput = () => {
+  speed = Number(speedRange.value);
+  speedVal.textContent = speed;
+};
+
+timeBtn.onclick = () => { isNight = !isNight; };
+
+bikeBtn.onclick = () => {
+  stuntMode = !stuntMode;
+  bikeBtn.textContent = stuntMode ? '🚲 Стант: ВКЛ' : '🚲 Стант: ВЫКЛ';
+  bikeBtn.classList.toggle('active', stuntMode);
+};
+
+canvas.addEventListener('pointerdown', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (W / rect.width);
+  const cy = (e.clientY - rect.top) * (H / rect.height);
+  if (cx >= 300 && cx <= 560 && cy >= 180 && cy <= 315) {
+    bikeBtn.style.display = 'flex';
+  }
+});
+
+posBtns.forEach(btn => {
+  btn.onclick = () => {
+    if (state !== 'attached') return;
+    posBtns.forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    pos = btn.dataset.pos;
+    pug.x = anchors[pos].x;
+    pug.y = anchors[pos].y;
+    pug.angle = 0;
+    pug.angVel = 0;
+    pug.scale = 1;
+  };
+});
+
+actionBtn.onclick = () => {
+  let airFlow = speed / 180;
+  if (state === 'attached') {
+    let cur = getStuntPoint(anchors[pos].x, anchors[pos].y);
+    pug.x = cur.x;
+    pug.y = cur.y;
+
+    if (pos === 'nose') {
+      state = 'flyToPanto';
+      pug.vx = 4.2 * airFlow;
+      pug.vy = -8.6 * airFlow;
+      pug.angVel = 0.14 * airFlow;
+    } else if (pos === 'roof') {
+      let pTarget = getStuntPoint(pantoAnchor.x, pantoAnchor.y);
+      pug.x = pTarget.x;
+      pug.y = pTarget.y;
+      triggerElectricShock();
+    } else {
+      // Между вагонами и на хвосте: сдувает назад за правый край экрана
+      state = 'fallingBack';
+      pug.vx = 6.5 * airFlow + 3.0;
+      pug.vy = -3.8 * airFlow;
+      pug.angVel = 0.15 * airFlow;
+    }
+    actionBtn.textContent = 'Вернуться';
+    actionBtn.classList.add('rescue');
+  } else if (state === 'hiddenBehind' || state === 'offscreenRight') {
+    state = 'rescuing';
+    hero.x = W + 110;
+    hero.y = 35;
+    hero.phase = 0;
+    actionBtn.textContent = 'Спасаем...';
+    actionBtn.disabled = true;
+  }
+};
+
+function triggerElectricShock() {
+  let factor = speed / 200;
+  state = 'shock';
+  shockTimer = Math.max(10, Math.round(16 / factor));
+  flashAlpha = 0.65;
+  camShake = 9;
+  spawnSparks(pug.x, pug.y - 10, 22, true);
+  for (let i = 0; i < 6; i++) {
+    smoke.push({
+      x: pug.x + (Math.random() - 0.5) * 16,
+      y: pug.y - 10,
+      vx: 2 + Math.random() * 2,
+      vy: -1 - Math.random() * 1.5,
+      r: 8 + Math.random() * 6,
+      alpha: 0.7
+    });
+  }
+}
+
+function spawnSparks(x, y, count, electric = false) {
+  for (let i = 0; i < count; i++) {
+    sparks.push({
+      x: x,
+      y: y,
+      vx: (Math.random() - 0.35) * (electric ? 14 : 9),
+      vy: (Math.random() - 0.5) * (electric ? 12 : 7),
+      life: 14 + Math.random() * 14,
+      electric: electric
+    });
+  }
+}
+
+function drawBogie(x, y, t) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(4, 14, 106, 8);
+
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.roundRect(0, 0, 114, 15, 4);
+  ctx.fill();
+
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(14, 2, 24, 7);
+  ctx.fillRect(76, 2, 24, 7);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(44, 4, 26, 5);
+
+  [26, 88].forEach(wx => {
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    ctx.arc(wx, 14, 13.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(wx, 14, 11, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.arc(wx, 14, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    let rot = -(t * speed * 0.00028);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(wx + Math.cos(rot) * 9, 14 + Math.sin(rot) * 9);
+    ctx.lineTo(wx - Math.cos(rot) * 9, 14 - Math.sin(rot) * 9);
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+function drawTrain(shakeY, t) {
+  ctx.save();
+  ctx.translate(pivotX, pivotY + shakeY);
+  ctx.rotate(stuntAngle);
+  ctx.translate(-pivotX, -(pivotY + shakeY));
+
+  ctx.translate(142, 147 + shakeY);
+
+  let pBounce = (pos === 'roof' && state === 'attached')
+    ? Math.sin(t * 0.16) * 6 + Math.cos(t * 0.37) * 2.5
+    : Math.sin(t * 0.04) * 1.2;
+  let topY = -54 + Math.max(0, pBounce);
+
+  [266, 294].forEach(ix => {
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(ix, 15, 10, 8);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(ix - 1, 17, 12, 2);
+    ctx.fillRect(ix - 1, 20, 12, 2);
+  });
+
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 4.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(276, 16);
+  ctx.lineTo(314, (16 + topY) * 0.52);
+  ctx.lineTo(272, topY);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(294, 16);
+  ctx.lineTo(308, (16 + topY) * 0.55);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(248, topY);
+  ctx.lineTo(298, topY);
+  ctx.stroke();
+
+  if (pos === 'roof' && state === 'attached' && Math.sin(t * 0.16) > 0.15) {
+    let sp = getStuntPoint(142 + 272, 147 + shakeY + topY);
+    if (Math.random() > 0.25) spawnSparks(sp.x, sp.y, 4, true);
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.95)';
+    ctx.beginPath();
+    ctx.arc(272, topY, 8 + Math.random() * 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  let bodyGrad = ctx.createLinearGradient(0, 22, 0, 165);
+  bodyGrad.addColorStop(0, '#f8fafc');
+  bodyGrad.addColorStop(0.25, '#ffffff');
+  bodyGrad.addColorStop(0.75, '#e2e8f0');
+  bodyGrad.addColorStop(1, '#94a3b8');
+
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.moveTo(0, 165);
+  ctx.bezierCurveTo(10, 85, 75, 22, 195, 22);
+  ctx.lineTo(415, 22);
+  ctx.lineTo(415, 165);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(100, 116, 139, 0.5)';
+  ctx.beginPath();
+  ctx.moveTo(14, 148);
+  ctx.quadraticCurveTo(38, 145, 52, 165);
+  ctx.stroke();
+
+  let glassGrad = ctx.createLinearGradient(45, 38, 175, 84);
+  glassGrad.addColorStop(0, '#020617');
+  glassGrad.addColorStop(0.5, '#1e293b');
+  glassGrad.addColorStop(1, '#0f172a');
+  ctx.fillStyle = glassGrad;
+  ctx.beginPath();
+  ctx.moveTo(58, 75);
+  ctx.quadraticCurveTo(105, 48, 158, 38);
+  ctx.lineTo(176, 84);
+  ctx.lineTo(42, 84);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = isNight ? 'rgba(56, 189, 248, 0.25)' : 'rgba(255, 255, 255, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(72, 71);
+  ctx.quadraticCurveTo(110, 52, 146, 44);
+  ctx.lineTo(132, 74);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(98, 82);
+  ctx.lineTo(116, 54);
+  ctx.stroke();
+
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(5, 126, 410, 19);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(12, 114, 403, 12);
+
+  ctx.fillStyle = '#fef9c3';
+  ctx.beginPath();
+  ctx.ellipse(15, 130, 8, 4.5, -0.22, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (isNight) {
+    let grad = ctx.createLinearGradient(10, 130, -320, 185);
+    grad.addColorStop(0, 'rgba(254, 249, 195, 0.85)');
+    grad.addColorStop(0.5, 'rgba(254, 249, 195, 0.25)');
+    grad.addColorStop(1, 'rgba(254, 249, 195, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(10, 125);
+    ctx.lineTo(-320, 75);
+    ctx.lineTo(-320, 215);
+    ctx.lineTo(10, 138);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(184, 46, 32, 116, 4);
+  ctx.stroke();
+
+  [234, 305, 366].forEach(wx => {
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.roundRect(wx - 2, 52, 54, 35, 6);
+    ctx.fill();
+    ctx.fillStyle = isNight ? '#fde047' : '#090d16';
+    ctx.beginPath();
+    ctx.roundRect(wx, 54, 50, 31, 5);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.beginPath();
+    ctx.moveTo(wx + 4, 54);
+    ctx.lineTo(wx + 22, 54);
+    ctx.lineTo(wx + 12, 85);
+    ctx.lineTo(wx + 2, 85);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  ctx.fillStyle = '#dc2626';
+  ctx.font = '800 16px sans-serif';
+  ctx.fillText('САПСАН', 246, 107);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(415, 25, 20, 138);
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 2;
+  for (let gx = 419; gx <= 431; gx += 4) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 25);
+    ctx.lineTo(gx, 163);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.moveTo(435, 165);
+  ctx.lineTo(435, 22);
+  ctx.lineTo(595, 22);
+  ctx.bezierCurveTo(665, 22, 704, 85, 714, 165);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#64748b';
+  ctx.stroke();
+
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(435, 126, 275, 19);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(435, 114, 271, 12);
+
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.arc(701, 130, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  [460, 532].forEach(wx => {
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.roundRect(wx - 2, 52, 54, 35, 6);
+    ctx.fill();
+    ctx.fillStyle = isNight ? '#fde047' : '#090d16';
+    ctx.beginPath();
+    ctx.roundRect(wx, 54, 50, 31, 5);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = glassGrad;
+  ctx.beginPath();
+  ctx.moveTo(616, 38);
+  ctx.quadraticCurveTo(652, 48, 672, 75);
+  ctx.lineTo(682, 84);
+  ctx.lineTo(616, 84);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(700, 96);
+  ctx.lineTo(700, 138);
+  ctx.stroke();
+
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(198, 163, 84, 8);
+  ctx.fillRect(402, 163, 108, 8);
+
+  drawBogie(80, 164, t);
+  drawBogie(285, 164, t);
+  drawBogie(515, 164, t);
+
+  if (pos === 'roof' && state === 'attached') {
+    let vib = Math.sin(t * 0.25) * (speed / 120);
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(234, 12);
+    ctx.quadraticCurveTo(254, -4 + vib, 274, -22);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawPug(t) {
+  if (state === 'offscreenRight') return;
+
+  ctx.save();
+  let drawX = pug.x;
+  let drawY = pug.y;
+  let drawRot = pug.angle;
+
+  if (state === 'attached') {
+    let pt = getStuntPoint(anchors[pos].x, anchors[pos].y);
+    drawX = pt.x;
+    drawY = pt.y;
+    drawRot = stuntAngle;
+    if (pos === 'gap' || pos === 'tail') {
+      let freq = 0.0005 * speed;
+      drawRot += Math.sin(t * freq) * 0.1 + Math.cos(t * freq * 1.7) * 0.04;
+      drawY += Math.sin(t * freq * 1.3) * 1.5;
+    }
+  }
+
+  ctx.translate(drawX, drawY);
+  ctx.scale(pug.scale * 1.45, pug.scale * 1.45);
+  ctx.rotate(drawRot);
+
+  if (state === 'shock') {
+    ctx.fillStyle = (Math.floor(t / 28) % 2 === 0) ? 'rgba(254, 249, 195, 0.9)' : 'rgba(56, 189, 248, 0.85)';
+    ctx.beginPath();
+    ctx.arc(0, -10, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.4;
+    for (let m = 0; m < 5; m++) {
+      let a = (t * 0.06) + m * 1.25;
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(Math.cos(a) * 15 + 5, -10 + Math.sin(a) * 15 - 5);
+      ctx.lineTo(Math.cos(a) * 34, -10 + Math.sin(a) * 34);
+      ctx.stroke();
+    }
+  }
+
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.beginPath();
+  ctx.ellipse(16, 11, 18, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  let furGrad = ctx.createRadialGradient(14, -4, 3, 18, 0, 24);
+  furGrad.addColorStop(0, '#f3d5b5');
+  furGrad.addColorStop(0.7, '#d8b48a');
+  furGrad.addColorStop(1, '#a67c52');
+  ctx.fillStyle = furGrad;
+  ctx.beginPath();
+  ctx.ellipse(18, 0, 20, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#785330';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(120, 83, 48, 0.45)';
+  ctx.beginPath();
+  ctx.arc(13, -1, 8, -0.5, 0.6);
+  ctx.stroke();
+
+  ctx.fillStyle = '#c89f72';
+  ctx.beginPath();
+  ctx.ellipse(32, 6, 8, 4.5, (state === 'attached' && pos === 'nose') ? 0.2 : -0.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#785330';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(37, -7, 5, 0, Math.PI * 1.5);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#d8b48a';
+  ctx.lineWidth = 6.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(2, -2);
+  ctx.lineTo(-22, -4);
+  ctx.stroke();
+
+  if (bandaged) {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(-15, -7.5, 11, 7, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-11.5, -4);
+    ctx.lineTo(-7.5, -4);
+    ctx.moveTo(-9.5, -6);
+    ctx.lineTo(-9.5, -2);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = furGrad;
+  ctx.beginPath();
+  ctx.arc(2, -15, 14.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#785330';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#261e1e';
+  ctx.beginPath();
+  ctx.arc(-6, -12, 7, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#090d16';
+  ctx.beginPath();
+  ctx.ellipse(-10, -14, 2.5, 1.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  let windForce = speed / 220;
+  let earRot = (state === 'attached' && pos === 'nose')
+    ? -0.15
+    : Math.sin(t * 0.06 * windForce) * (0.35 * windForce);
+  ctx.fillStyle = '#261e1e';
+  ctx.beginPath();
+  ctx.ellipse(13, -19, 8.5, 4.2, earRot, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#0284c7';
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(-11, -22, 11, 6.5, 2.5);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  ctx.fillRect(-9, -20.5, 5, 1.8);
+
+  ctx.restore();
+}
+
+function drawHero(t) {
+  if (state !== 'rescuing') return;
+  ctx.save();
+  ctx.translate(hero.x, hero.y);
+  ctx.scale(-1.4, 1.4);
+
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.moveTo(-10, -8);
+  ctx.quadraticCurveTo(-32, -16 + Math.sin(t * 0.03) * 5, -58, -14 + Math.cos(t * 0.03) * 6);
+  ctx.lineTo(-50, 9 + Math.sin(t * 0.03) * 6);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#1d4ed8';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 26, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(-32, -5, 10, 10);
+
+  ctx.strokeStyle = '#1d4ed8';
+  ctx.lineWidth = 7;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(15, -3);
+  ctx.lineTo(38, -5);
+  ctx.stroke();
+
+  ctx.fillStyle = '#fed7aa';
+  ctx.beginPath();
+  ctx.arc(24, -10, 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#451a03';
+  ctx.beginPath();
+  ctx.arc(23, -13, 10, Math.PI, Math.PI * 2.1);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawParticles() {
+  for (let i = smoke.length - 1; i >= 0; i--) {
+    let sm = smoke[i];
+    sm.x += sm.vx;
+    sm.y += sm.vy;
+    sm.r += 0.35;
+    sm.alpha -= 0.018;
+    if (sm.alpha <= 0) {
+      smoke.splice(i, 1);
+      continue;
+    }
+    ctx.fillStyle = `rgba(100, 116, 139, ${sm.alpha})`;
+    ctx.beginPath();
+    ctx.arc(sm.x, sm.y, sm.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    let s = sparks[i];
+    s.x += s.vx;
+    s.y += s.vy;
+    s.vy += 0.32;
+    s.life--;
+    ctx.fillStyle = s.electric
+      ? (s.life > 10 ? '#e0f2fe' : '#38bdf8')
+      : (s.life > 8 ? '#fef08a' : '#f97316');
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.electric ? 2.6 : 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    if (s.life <= 0) sparks.splice(i, 1);
+  }
+}
+
+function loop(t) {
+  ctx.save();
+  if (camShake > 0.2) {
+    ctx.translate((Math.random() - 0.5) * camShake, (Math.random() - 0.5) * camShake);
+    camShake *= 0.85;
+  }
+
+  ctx.clearRect(0, 0, W, H);
+
+  let skyGrad = ctx.createLinearGradient(0, 0, 0, 318);
+  if (isNight) {
+    skyGrad.addColorStop(0, '#020617');
+    skyGrad.addColorStop(0.6, '#0f172a');
+    skyGrad.addColorStop(1, '#1e293b');
+  } else {
+    skyGrad.addColorStop(0, '#0284c7');
+    skyGrad.addColorStop(0.55, '#7dd3fc');
+    skyGrad.addColorStop(1, '#e0f2fe');
+  }
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, W, 318);
+
+  ctx.fillStyle = isNight ? 'rgba(248, 250, 252, 0.9)' : 'rgba(254, 249, 195, 0.95)';
+  ctx.beginPath();
+  ctx.arc(820, 68, 24, 0, Math.PI * 2);
+  ctx.fill();
+
+  let step = speed * 0.11;
+  let airFlow = speed / 180;
+
+  ctx.fillStyle = isNight ? 'rgba(148, 163, 184, 0.12)' : 'rgba(255, 255, 255, 0.82)';
+  clouds.forEach(c => {
+    c.x += step * 0.12;
+    if (c.x > W + 110) c.x = -110;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 24 * c.s, 0, Math.PI * 2);
+    ctx.arc(c.x + 22 * c.s, c.y - 6 * c.s, 20 * c.s, 0, Math.PI * 2);
+    ctx.arc(c.x + 42 * c.s, c.y + 2 * c.s, 18 * c.s, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = isNight ? '#09151e' : '#64748b';
+  ctx.beginPath();
+  ctx.moveTo(0, 318);
+  farForest.forEach(f => {
+    f.x += step * 0.22;
+    if (f.x > W + 90) f.x -= (W + 135);
+    ctx.lineTo(f.x, 318 - f.h);
+  });
+  ctx.lineTo(W, 318);
+  ctx.closePath();
+  ctx.fill();
+
+  birches.forEach(b => {
+    b.x += step * 0.55;
+    if (b.x > W + 60) b.x = -60;
+    ctx.fillStyle = isNight ? '#94a3b8' : '#f8fafc';
+    ctx.fillRect(b.x - 4 * b.s, 318 - 55 * b.s, 8 * b.s, 55 * b.s);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(b.x - 4 * b.s, 318 - 42 * b.s, 4 * b.s, 2);
+    ctx.fillRect(b.x, 318 - 28 * b.s, 4 * b.s, 2);
+
+    ctx.fillStyle = isNight ? '#14532d' : '#15803d';
+    ctx.beginPath();
+    ctx.arc(b.x, 318 - 64 * b.s, 26 * b.s, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.strokeStyle = isNight ? '#64748b' : '#334155';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(0, 93);
+  ctx.lineTo(W, 93);
+  ctx.stroke();
+
+  ctx.fillStyle = isNight ? '#334155' : '#475569';
+  poles = poles.map(px => {
+    px += step * 0.88;
+    if (px > W + 30) px = -60;
+    ctx.fillRect(px, 66, 8, 252);
+    ctx.fillRect(px - 22, 90, 32, 4);
+    return px;
+  });
+
+  ctx.lineWidth = 2;
+  winds.forEach(w => {
+    w.x += step * 1.65;
+    if (w.x > W + 60) w.x = -w.len - 20;
+    ctx.strokeStyle = isNight ? `rgba(255,255,255,${w.alpha * 0.4})` : `rgba(255,255,255,${w.alpha})`;
+    ctx.beginPath();
+    ctx.moveTo(w.x, w.y);
+    ctx.lineTo(w.x + w.len, w.y);
+    ctx.stroke();
+  });
+
+  let grassGrad = ctx.createLinearGradient(0, 318, 0, 480);
+  if (isNight) {
+    grassGrad.addColorStop(0, '#052e16');
+    grassGrad.addColorStop(1, '#02180c');
+  } else {
+    grassGrad.addColorStop(0, '#16a34a');
+    grassGrad.addColorStop(1, '#14532d');
+  }
+  ctx.fillStyle = grassGrad;
+  ctx.fillRect(0, 318, W, 162);
+
+  ctx.fillStyle = isNight ? '#1e293b' : '#64748b';
+  ctx.beginPath();
+  ctx.moveTo(0, 323);
+  ctx.lineTo(W, 323);
+  ctx.lineTo(W, 344);
+  ctx.lineTo(0, 344);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = isNight ? '#0f172a' : '#334155';
+  sleepers = sleepers.map(sx => {
+    sx += step * 1.15;
+    if (sx > W + 20) sx = -20;
+    ctx.fillRect(sx, 323, 9, 8);
+    return sx;
+  });
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(0, 320, W, 4);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 320, W, 1.5);
+
+  let targetStunt = stuntMode ? (0.35 + Math.sin(t * 0.008) * 0.04) : 0;
+  let springForce = (targetStunt - stuntAngle) * 0.06;
+  stuntVel = (stuntVel + springForce) * 0.78;
+  stuntAngle += stuntVel;
+
+  if (stuntMode && Math.random() > 0.35) {
+    spawnSparks(pivotX - 20, pivotY + 12, 3, false);
+  }
+
+  // Физика полёта мопса
+  if (state === 'flyToPanto') {
+    let pTarget = getStuntPoint(pantoAnchor.x, pantoAnchor.y);
+    pug.x += pug.vx;
+    pug.y += pug.vy;
+    pug.vy += 0.38 * airFlow;
+    pug.angle += pug.angVel;
+
+    let dx = pTarget.x - pug.x;
+    let dy = pTarget.y - pug.y;
+    if (dx < 45) {
+      pug.x += dx * 0.25;
+      pug.y += dy * 0.25;
+    }
+
+    if (Math.hypot(dx, dy) < 18 || pug.x >= pTarget.x) {
+      pug.x = pTarget.x;
+      pug.y = pTarget.y;
+      triggerElectricShock();
+    }
+  } else if (state === 'shock') {
+    let pTarget = getStuntPoint(pantoAnchor.x, pantoAnchor.y);
+    pug.x = pTarget.x + (Math.random() - 0.5) * 7;
+    pug.y = pTarget.y + (Math.random() - 0.5) * 7;
+    shockTimer--;
+    if (shockTimer % 2 === 0) spawnSparks(pug.x, pug.y - 12, 6, true);
+    if (shockTimer <= 0) {
+      state = 'arcBack';
+      pug.vx = 6.4 * airFlow;
+      pug.vy = -5.2 * airFlow;
+      pug.angVel = 0.16 * airFlow;
+    }
+  } else if (state === 'arcBack') {
+    pug.x += pug.vx;
+    pug.y += pug.vy;
+    pug.vy += 0.36 * airFlow;
+    pug.vx *= 0.99;
+    pug.angle += pug.angVel;
+    pug.scale = Math.max(0.62, pug.scale - 0.011 * airFlow);
+
+    if (pug.y >= 285 && pug.vy > 0) {
+      pug.y = 285;
+      state = 'hiddenBehind';
+    }
+  } else if (state === 'fallingBack') {
+    // Срыв между вагонами или на хвосте: уносит назад полностью за правый край экрана
+    pug.x += pug.vx;
+    pug.y += pug.vy;
+    pug.vy += 0.32 * airFlow;
+    pug.vx += 0.12 * airFlow; // воздушный поток продолжает уносить назад относительно поезда
+    pug.angle += pug.angVel;
+
+    if (pug.y > 306) {
+      pug.y = 306;
+      pug.vy = -pug.vy * 0.28;
+    }
+    // Как только полностью вылетел за правый край кадра
+    if (pug.x > W + 75) {
+      pug.x = W + 75;
+      pug.angle = 0;
+      state = 'offscreenRight';
+    }
+  } else if (state === 'rescuing') {
+    let target = getStuntPoint(anchors[pos].x, anchors[pos].y);
+    if (hero.phase === 0) {
+      // Если мопс улетел за кадр вправо — супергерой подбирает его за кадром и сразу вылетает с ним в кадр
+      if (pug.x > W + 20) {
+        pug.x = W + 75;
+        pug.y = 140;
+        pug.scale = 1;
+        hero.x = W + 97;
+        hero.y = 104;
+        hero.phase = 1;
+      } else {
+        hero.x += (pug.x + 22 - hero.x) * 0.1;
+        hero.y += (pug.y - 36 - hero.y) * 0.1;
+        if (Math.hypot(pug.x + 22 - hero.x, pug.y - 36 - hero.y) < 16) {
+          hero.phase = 1;
+          pug.scale = 1;
+        }
+      }
+    } else if (hero.phase === 1) {
+      hero.x += (target.x + 22 - hero.x) * 0.095;
+      hero.y += (target.y - 36 - hero.y) * 0.095;
+      pug.x = hero.x - 22;
+      pug.y = hero.y + 36;
+      pug.angle += (stuntAngle - pug.angle) * 0.15;
+
+      if (Math.hypot(target.x - pug.x, target.y - pug.y) < 9) {
+        state = 'attached';
+        bandaged = true;
+        pug = { x: anchors[pos].x, y: anchors[pos].y, vx: 0, vy: 0, angle: 0, angVel: 0, scale: 1 };
+        actionBtn.textContent = 'Отцепиться';
+        actionBtn.classList.remove('rescue');
+        actionBtn.disabled = false;
+      }
+    }
+  }
+
+  let shake = Math.sin(t * 0.09) * (speed / 150);
+  let drawPugBehind = (state === 'hiddenBehind') || (state === 'rescuing' && hero.phase === 0 && pug.scale < 0.95);
+
+  if (drawPugBehind) drawPug(t);
+  drawTrain(shake, t);
+  if (!drawPugBehind) drawPug(t);
+
+  drawParticles();
+  drawHero(t);
+
+  if (flashAlpha > 0.01) {
+    ctx.fillStyle = `rgba(224, 242, 254, ${flashAlpha})`;
+    ctx.fillRect(0, 0, W, H);
+    flashAlpha *= 0.82;
+  }
+
+  ctx.restore();
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
